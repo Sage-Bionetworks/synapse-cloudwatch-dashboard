@@ -295,10 +295,12 @@ def create_es_metric(stack, stack_version, metric_name, statistic, label, extra_
                    statistic=statistic, region="us-east-1", label=label)
 
 
-def create_es_per_domain_widget(title, stack, stack_versions, metric_names, statistic, height=4):
+def create_es_per_domain_widget(title, stack, stack_versions, metric_names, statistic, width=24, height=8):
   metrics = [create_es_metric(stack, sv, metric_name, statistic, f"{stack}-{sv} {metric_name}")
              for sv in stack_versions for metric_name in metric_names]
-  return cw.GraphWidget(title=title, width=24, height=height, left=metrics, view=cw.GraphWidgetView.TIME_SERIES)
+  return cw.GraphWidget(title=title, width=width, height=height, left=metrics,
+                        view=cw.GraphWidgetView.TIME_SERIES, legend_position=cw.LegendPosition.BOTTOM,
+                        set_period_to_time_range=True)
 
 
 # Build one cw.Metric per (stack_version, node_id), returning a list of
@@ -315,24 +317,27 @@ def es_per_node_metrics(stack, version_to_nodes, metric_name, statistic, extra_d
   return result
 
 
-def create_es_free_storage_widget(title, stack, version_to_nodes):
+def create_es_free_storage_widget(title, stack, version_to_nodes, width=12, height=8):
   raw = es_per_node_metrics(stack, version_to_nodes, "FreeStorageSpace", "Minimum")
   exprs = [cw.MathExpression(expression=f"m{i}/1024", using_metrics={f"m{i}": metric},
                              label=f"{metric.label} (GiB)")
            for i, (_, metric) in enumerate(raw)]
-  return cw.GraphWidget(title=title, width=24, height=4, left=exprs,
+  return cw.GraphWidget(title=title, width=width, height=height, left=exprs,
                         left_y_axis=cw.YAxisProps(label="GiB", min=0, show_units=False),
-                        view=cw.GraphWidgetView.TIME_SERIES)
+                        view=cw.GraphWidgetView.TIME_SERIES, legend_position=cw.LegendPosition.BOTTOM,
+                        set_period_to_time_range=True)
 
 
-def create_es_combined_widget(title, stack, stack_versions, version_to_nodes, data_metric, master_metric):
+def create_es_combined_widget(title, stack, stack_versions, version_to_nodes, data_metric, master_metric, width=12, height=8):
   left = [metric for _, metric in es_per_node_metrics(stack, version_to_nodes, data_metric, "Maximum")]
   left += [create_es_metric(stack, sv, master_metric, "Maximum", f"{stack}-{sv} master")
            for sv in stack_versions]
-  return cw.GraphWidget(title=title, width=24, height=6, left=left, view=cw.GraphWidgetView.TIME_SERIES)
+  return cw.GraphWidget(title=title, width=width, height=height, left=left,
+                        view=cw.GraphWidgetView.TIME_SERIES, legend_position=cw.LegendPosition.BOTTOM,
+                        set_period_to_time_range=True)
 
 
-def create_es_shard_count_widget(title, stack, version_to_nodes):
+def create_es_shard_count_widget(title, stack, version_to_nodes, width=12, height=8):
   left = []
   expr_index = 0
   for role in ("Primary", "Replica"):
@@ -346,7 +351,9 @@ def create_es_shard_count_widget(title, stack, version_to_nodes):
       left.append(cw.MathExpression(expression=expression, using_metrics=using_metrics,
                                     label=f"{stack}-{sv} {role}"))
       expr_index += 1
-  return cw.GraphWidget(title=title, width=24, height=4, left=left, view=cw.GraphWidgetView.TIME_SERIES)
+  return cw.GraphWidget(title=title, width=width, height=height, left=left,
+                        view=cw.GraphWidgetView.TIME_SERIES, legend_position=cw.LegendPosition.BOTTOM,
+                        set_period_to_time_range=True)
 
 
 def create_repo_alb_response_widget(title, config, stack_versions):
@@ -569,7 +576,8 @@ class SynapseCloudwatchDashboardStack(Stack):
       es_cpu_widget = create_es_combined_widget(title='OpenSearch (managed) - CPU (data + master)', stack=stack, stack_versions=stack_versions, version_to_nodes=es_nodes, data_metric='CPUUtilization', master_metric='MasterCPUUtilization')
       es_jvm_widget = create_es_combined_widget(title='OpenSearch (managed) - JVM Memory Pressure (data + master)', stack=stack, stack_versions=stack_versions, version_to_nodes=es_nodes, data_metric='JVMMemoryPressure', master_metric='MasterJVMMemoryPressure')
       es_shards_widget = create_es_shard_count_widget(title='OpenSearch (managed) - Shard Count (Primary vs Replica)', stack=stack, version_to_nodes=es_nodes)
-      es_latency_widget = create_es_per_domain_widget(title='OpenSearch (managed) - Search & Indexing Latency', stack=stack, stack_versions=stack_versions, metric_names=['SearchLatency', 'IndexingLatency'], statistic='Average')
+      es_latency_widget = create_es_per_domain_widget(title='OpenSearch (managed) - Search & Indexing Latency', stack=stack, stack_versions=stack_versions, metric_names=['SearchLatency', 'IndexingLatency'], statistic='Average', width=12)
+      es_throughput_widget = create_es_per_domain_widget(title='OpenSearch (managed) - Read & Write Throughput', stack=stack, stack_versions=stack_versions, metric_names=['ReadThroughput', 'WriteThroughput'], statistic='Average', width=12)
       repo_active_connections_widget = create_repo_active_connections_widget(title='Repo-Active-Connections', stack_versions=stack_versions)
       workers_active_connections_widget = create_workers_active_connections_widget(title='Workers-Active-Connections', stack_versions=stack_versions)
       query_perf_widget = create_query_performance_widget(title="Query Performance", stack=stack, stack_versions=stack_versions)
@@ -628,11 +636,9 @@ class SynapseCloudwatchDashboardStack(Stack):
       dashboard.add_widgets(filescanner_widget)
       dashboard.add_widgets(opensearch_widget)
       dashboard.add_widgets(es_docs_widget)
-      dashboard.add_widgets(es_storage_widget)
-      dashboard.add_widgets(es_cpu_widget)
-      dashboard.add_widgets(es_jvm_widget)
-      dashboard.add_widgets(es_shards_widget)
-      dashboard.add_widgets(es_latency_widget)
+      dashboard.add_widgets(es_cpu_widget, es_jvm_widget)
+      dashboard.add_widgets(es_storage_widget, es_shards_widget)
+      dashboard.add_widgets(es_latency_widget, es_throughput_widget)
       dashboard.add_widgets(rds_read_throughput_widget, rds_write_throughput_widget)
       dashboard.add_widgets(rds_read_latency_widget, rds_write_latency_widget)
       dashboard.add_widgets(rds_read_iops_widget, rds_write_iops_widget)
