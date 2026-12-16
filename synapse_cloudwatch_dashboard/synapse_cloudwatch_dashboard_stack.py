@@ -75,7 +75,7 @@ def create_ec2_network_out_widget(title, ec2_instance_ids):
 def rds_ids_from_stack_versions(stack, stack_versions):
   db_types = ['db', 'table-0']
   ids = [f'{stack}-{sv}-{dbt}' for sv in stack_versions for dbt in db_types]
-  ids.append(f'{stack}-id-generator-db-3-orange')
+  ids.append(f'{stack}-id-generator-db-4-orange')
   return ids
 
 
